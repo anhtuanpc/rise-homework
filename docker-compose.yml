@@ -1,0 +1,61 @@
+services:
+  # ── In-memory cache (Redis) ────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # ── RISE indexer + JSON-RPC server ────────────────────────────────────────
+  indexer:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8545:8545"
+    # Values in `environment` override anything in .env for container-specific
+    # paths/addresses; everything else falls through from the .env file.
+    env_file: .env
+    environment:
+      SERVER_ADDR: 0.0.0.0:8545
+      DB_PATH: /data/rise_index.db
+      REDIS_URL: redis://redis:6379
+      RUST_LOG: rise_indexer=info
+    volumes:
+      - sqlite-data:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  # ── SQLite web viewer (inspect the persistent DB via browser) ─────────────
+  sqlite-web:
+    image: coleifer/sqlite-web
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - sqlite-data:/data
+    environment:
+      SQLITE_DATABASE: /data/rise_index.db
+    entrypoint:
+      [
+        "sqlite_web",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8080",
+        "--no-browser",
+        "/data/rise_index.db",
+      ]
+    depends_on:
+      - indexer
+
+volumes:
+  redis-data:
+  sqlite-data:
